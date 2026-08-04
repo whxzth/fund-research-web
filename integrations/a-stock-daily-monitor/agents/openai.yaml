@@ -1,0 +1,4 @@
+interface:
+  display_name: "A股每日监控"
+  short_description: "每日汇总权威政策、美股联动、A股机会与基金持仓复核建议"
+  default_prompt: "Use $a-stock-daily-monitor to 开始监控并生成今日A股政策、跨市场联动和基金管家报告。"
