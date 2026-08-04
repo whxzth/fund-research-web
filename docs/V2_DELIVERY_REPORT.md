@@ -195,7 +195,7 @@ npm run smoke
 ## 11. 启动与访问
 
 ```powershell
-Set-Location "C:\Users\36987\Documents\Codex\2026-07-31\c-users-36987-downloads-fund-strategy\outputs\fund-research-web-next"
+Set-Location "C:\path\to\fund-research-web-next"
 npm install
 npm run build
 npm start

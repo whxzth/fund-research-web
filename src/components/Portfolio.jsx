@@ -476,7 +476,7 @@ export default function Portfolio({ holdings, setHoldings, watchlist, onToggleWa
       </section>
 
       <section className="data-panel portfolio-controls-panel">
-        <div className="panel-heading"><div><h2>组合约束</h2><p>用于仓位与现金风险提示，不连接真实账户</p></div><BriefcaseBusiness size={18} /></div>
+        <div className="panel-heading"><div><h2>组合约束</h2><p>用于仓位与现金风险提示，不连接真实账户</p></div><span className="panel-heading-icon" aria-hidden="true"><BriefcaseBusiness size={18} /></span></div>
         <div className="portfolio-controls">
           <label className="form-field"><span>可用现金</span><input type="number" min="0" step="100" value={settings.cash} onChange={(event) => setSettings((current) => ({ ...current, cash: event.target.value }))} /></label>
           <label className="form-field"><span>现金储备目标（%）</span><input type="number" min="0" max="100" step="1" value={settings.reserve} onChange={(event) => setSettings((current) => ({ ...current, reserve: event.target.value }))} /></label>
@@ -490,12 +490,12 @@ export default function Portfolio({ holdings, setHoldings, watchlist, onToggleWa
           <select value={transactionType} onChange={(event) => setTransactionType(event.target.value)}><option value="deposit">转入现金</option><option value="withdrawal">转出现金</option></select>
           <input type="number" min="0.01" step="100" placeholder="金额" value={transactionAmount} onChange={(event) => setTransactionAmount(event.target.value)} required />
           <input type="text" maxLength="40" placeholder="备注" value={transactionNote} onChange={(event) => setTransactionNote(event.target.value)} />
-          <button className="button button-secondary" type="submit"><Plus size={14} />记一笔</button>
+          <button className="button button-secondary" type="submit"><Plus size={16} />记一笔</button>
         </form>
         {transactions?.length ? <div className="transaction-list">{transactions.slice(0, 5).map((item) => <span key={item.id}>{item.date} · {item.type === 'withdrawal' ? '转出' : '转入'} <b className="numeric">{formatCurrency(Math.abs(Number(item.amount)))}</b>{item.note ? ` · ${item.note}` : ''}</span>)}</div> : null}
       </section>
       <section className="data-panel portfolio-risk-model-panel">
-        <div className="panel-heading"><div><h2>组合风险体检</h2><p>{riskLoading ? '正在按最新数据重算' : '集中度、波动率与压力情景'}</p></div><ShieldAlert size={18} /></div>
+        <div className="panel-heading"><div><h2>组合风险体检</h2><p>{riskLoading ? '正在按最新数据重算' : '集中度、波动率与压力情景'}</p></div><span className="panel-heading-icon" aria-hidden="true"><ShieldAlert size={18} /></span></div>
         {riskReport ? (
           <>
             <div className="portfolio-risk-grid">
@@ -520,7 +520,7 @@ export default function Portfolio({ holdings, setHoldings, watchlist, onToggleWa
       <section className="data-panel plan-library-panel">
         <div className="panel-heading">
           <div><h2>计划与提醒</h2><p>{savedPlans?.length || 0} 个保存计划 · {reminders?.filter((item) => !item.dismissedAt).length || 0} 个未完成提醒</p></div>
-          <CalendarClock size={18} />
+          <span className="panel-heading-icon" aria-hidden="true"><CalendarClock size={18} /></span>
         </div>
         {savedPlans?.length ? (
           <div className="saved-plan-list">
@@ -545,7 +545,7 @@ export default function Portfolio({ holdings, setHoldings, watchlist, onToggleWa
         ) : <p className="table-subtext">暂无待处理提醒</p>}
         {backupList.length ? (
           <div className="saved-plan-list backup-list">
-            <div className="panel-heading"><div><h3>最近自动备份</h3><p>导入或恢复前会保留旧状态</p></div><Download size={16} /></div>
+            <div className="panel-heading"><div><h3>最近自动备份</h3><p>导入或恢复前会保留旧状态</p></div><span className="panel-heading-icon panel-heading-icon-compact" aria-hidden="true"><Download size={16} /></span></div>
             {backupList.slice(0, 4).map((backup) => (
               <article className="saved-plan-row" key={backup.id}>
                 <div><strong>备份 #{backup.id}</strong><small>{backup.createdAt || '--'} · {backup.holdings || 0} 项持仓</small></div>

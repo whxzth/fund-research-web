@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { BellRing, CalendarClock, Check, Download, Save, ShieldAlert } from 'lucide-react';
-import { formatCurrency, formatNumber, formatPercent, ToneBadge } from './Common.jsx';
+import { formatCurrency, formatNumber, formatPercent, IconButton, ToneBadge } from './Common.jsx';
 import { fetchPortfolioState, savePortfolioState } from '../lib/apiClient.js';
 import { finiteNumber } from '../lib/numeric.js';
 
@@ -93,8 +93,8 @@ export default function PlanPanel({ plan, fund, onApply }) {
         </div>
         <div className="plan-actions">
           <ToneBadge label={plan.actionLabel} tone={status} />
-          <button className="icon-button" type="button" onClick={savePlan} title="保存计划" aria-label="保存计划"><Save size={16} /></button>
-          <button className="icon-button" type="button" onClick={exportPlan} title="导出计划" aria-label="导出计划"><Download size={16} /></button>
+          <IconButton label="保存计划" type="button" onClick={savePlan}><Save size={16} /></IconButton>
+          <IconButton label="导出计划" type="button" onClick={exportPlan}><Download size={16} /></IconButton>
         </div>
       </div>
       <div className="plan-summary-grid">
@@ -121,8 +121,8 @@ export default function PlanPanel({ plan, fund, onApply }) {
         <div className="scenario-grid">{(plan.scenarios || []).map((scenario) => <article className={`scenario-card scenario-${scenario.tone}`} key={scenario.label}><div><strong>{scenario.label}</strong><span className="numeric">{scenario.probability === null ? '--' : formatPercent(scenario.probability * 100, 1)}</span></div><p>{scenario.action}</p><small>触发：{scenario.trigger}</small><em>失效：{scenario.invalidation}</em></article>)}</div>
       </div>
       <div className="plan-footer-actions">
-        <button className="button button-secondary" type="button" onClick={addReminder} title="网站打开时检查到期计划"><BellRing size={15} />{reminded ? '已加入站内复核提醒' : '加入站内复核提醒'}</button>
-        {onApply ? <button className="button button-primary" type="button" onClick={() => onApply(plan)}><Check size={15} />应用到模拟组合</button> : null}
+        <button className="button button-secondary" type="button" onClick={addReminder} title="网站打开时检查到期计划"><BellRing size={16} />{reminded ? '已加入站内复核提醒' : '加入站内复核提醒'}</button>
+        {onApply ? <button className="button button-primary" type="button" onClick={() => onApply(plan)}><Check size={16} />应用到模拟组合</button> : null}
         {saved ? <span className="plan-saved"><CalendarClock size={14} />已保存当前版本</span> : null}
       </div>
     </section>

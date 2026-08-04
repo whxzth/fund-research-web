@@ -37,7 +37,9 @@ export default function PortfolioProfessionalPanel({ report, loading, error }) {
       <section className="data-panel portfolio-professional-panel" data-testid="portfolio-professional-panel">
         <div className="panel-heading">
           <div><h2>专业组合分析</h2><p>暴露、穿透、贡献、压力与再平衡候选</p></div>
-          {loading ? <RefreshCw className="spin" size={18} /> : <ChartPie size={18} />}
+          <span className="panel-heading-icon" aria-hidden="true">
+            {loading ? <RefreshCw className="spin" size={18} /> : <ChartPie size={18} />}
+          </span>
         </div>
         <EmptyState
           title={loading ? '正在计算专业组合指标' : '专业组合数据不可用'}
