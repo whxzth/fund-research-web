@@ -1,0 +1,4 @@
+﻿requests>=2.34.2
+tqdm>=4.67.3
+fake-useragent>=2.2.0
+aiohttp>=3.10.0

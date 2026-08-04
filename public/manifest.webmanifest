@@ -1,0 +1,38 @@
+{
+  "name": "\u51c0\u503c\u7814\u7a76\u5ba4",
+  "short_name": "\u51c0\u503c\u7814\u7a76\u5ba4",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "id": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f6f3",
+  "theme_color": "#f5f6f3",
+  "description": "\u57fa\u91d1\u7b5b\u9009\u3001\u8d70\u52bf\u9884\u6d4b\u3001\u4e70\u5356\u8ba1\u5212\u548c\u7ec4\u5408\u98ce\u9669\u7814\u7a76\u5de5\u5177",
+  "icons": [
+    {
+      "src": "/icons/fund-research-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/fund-research-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/fund-research-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/fund-research-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

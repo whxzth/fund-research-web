@@ -1,0 +1,30 @@
+{
+  "name": "fund-research-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server/index.js",
+    "build": "vite build",
+    "start": "node server/index.js --production",
+    "test": "node --test",
+    "smoke": "node scripts/browserSmoke.mjs",
+    "check": "npm run test && npm run build"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "dependencies": {
+    "acorn": "8.18.0",
+    "express": "5.2.1",
+    "lucide-react": "1.28.0",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "recharts": "3.10.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "6.0.5",
+    "playwright-core": "^1.62.1",
+    "vite": "8.2.0"
+  }
+}

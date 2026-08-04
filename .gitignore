@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.cache/
+*.log
+.DS_Store
+
+
+*.sqlite
+*.sqlite-*
+server/data/fund-research.sqlite*
