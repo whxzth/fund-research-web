@@ -5,6 +5,10 @@ import { createSignal } from '../analytics/signal.js';
 import { buildInvestmentPlan } from '../analytics/plan.js';
 import { getFundDetail, getMarketPriceHistory } from '../data/eastmoney.js';
 import { mean, standardDeviation, toPublicNumbers } from '../analytics/math.js';
+import { calculateProfessionalMetrics } from '../analytics/professionalMetrics.js';
+import { classifyMarketRegime } from '../analytics/marketRegime.js';
+import { governForecastSignals } from '../analytics/signalGovernance.js';
+import { buildResearchTrace, MODEL_VERSION } from '../lib/researchContract.js';
 
 function downsample(history, maximum = 900) {
   if (history.length <= maximum) return history;
@@ -106,6 +110,23 @@ export async function analyzeFund(code, riskProfile = 'balanced', {
     instrumentType: detail.fund.instrumentType,
     quality: detail.dataQuality,
   };
+  dataStatus.status = dataStatus.stale ? 'stale' : 'ready';
+  dataStatus.completeness = detail.dataQuality?.completeness ?? detail.dataQuality?.coverage ?? (detail.dataQuality?.status === 'partial' ? 0.65 : 1);
+  const generatedAt = new Date().toISOString();
+  const professional = calculateProfessionalMetrics({
+    portfolioHistory: detail.history,
+    benchmarkHistory: benchmark?.history,
+    riskFreeRate: detail.metadata?.riskFreeRate,
+    rollingWindows: [20, 60, 120, 252],
+    asOf: detail.history.at(-1).date,
+  });
+  const marketRegime = classifyMarketRegime(detail.history, { now: generatedAt });
+  const governedSignals = governForecastSignals({
+    code: detail.fund.code,
+    forecasts,
+    dataStatus,
+    now: generatedAt,
+  });
   const signal = createSignal({ metrics, indicators, forecasts, riskProfile, dataStatus });
   const plan = buildInvestmentPlan({ fund: detail.fund, metrics, indicators, forecasts, signal, riskProfile, dataStatus });
   const scoringForecast = forecasts.find((item) => item.horizon === 20 && item.status === 'ready')
@@ -136,7 +157,19 @@ export async function analyzeFund(code, riskProfile = 'balanced', {
     benchmark: benchmarkCode && benchmarkCode === code
       ? { status: 'unavailable', message: '比较基准与当前标的相同。' }
       : buildBenchmarkComparison(detail.history, benchmark, code),
-    methodologyVersion: 'analog-v2-calibrated',
+    methodologyVersion: MODEL_VERSION,
+    professionalMetrics: professional,
+    marketRegime,
+    governedSignals,
+    trace: buildResearchTrace({
+      asOf: detail.history.at(-1).date,
+      generatedAt,
+      dataStatus: professional.status === 'unavailable' ? 'unavailable' : professional.status === 'partial' || marketRegime.status === 'partial' ? 'partial' : dataStatus.status,
+      sourceRefs: [detail.source, benchmark ? { id: benchmark.code, name: benchmark.name, asOf: benchmark.history.at(-1)?.date } : null].filter(Boolean),
+      warnings: [...(professional.warnings || []), ...(marketRegime.warnings || []), ...(governedSignals.warnings || [])],
+      limitations: [...(professional.limitations || []), ...(marketRegime.limitations || []), ...(governedSignals.limitations || [])],
+      statuses: { professional: professional.status, regime: marketRegime.status, signals: governedSignals.status },
+    }),
     ...(includeHistory ? {
       history: visibleHistory.map(({ date, nav, unitNav, accumulatedNav, dailyChange, providerDailyChange, distribution, close, volume }) => ({
         date,

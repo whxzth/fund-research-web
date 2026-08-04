@@ -25,13 +25,11 @@ import { usePortfolioSync } from './hooks/usePortfolioSync.js';
 import { fetchDuePortfolioReminders } from './lib/apiClient.js';
 
 const NAV_ITEMS = [
-  { id: 'monitor', label: '每日监控', icon: Radar, subtitle: '政策、联动与持仓建议' },
-  { id: 'market', label: '市场筛选', icon: SlidersHorizontal, subtitle: '基金池评分与信号' },
-  { id: 'analysis', label: '基金分析', icon: ChartNoAxesCombined, subtitle: '净值、指标与概率' },
-  { id: 'decision', label: '买卖决策', icon: BadgeDollarSign, subtitle: '批量评估与操作清单' },
-  { id: 'backtest', label: '策略回测', icon: FlaskConical, subtitle: '历史资金流验证' },
-  { id: 'crawler', label: '数据采集', icon: Database, subtitle: '爬虫结果与候选池' },
-  { id: 'portfolio', label: '模拟持仓', icon: BriefcaseBusiness, subtitle: '自选与盈亏跟踪' },
+  { id: 'monitor', label: '首页', icon: Radar, subtitle: '每日监控与买卖决策', views: ['monitor', 'decision'] },
+  { id: 'market', label: '发现', icon: SlidersHorizontal, subtitle: '市场筛选与基金研究', views: ['market', 'analysis'] },
+  { id: 'portfolio', label: '组合', icon: BriefcaseBusiness, subtitle: '持仓、风险与再平衡', views: ['portfolio'] },
+  { id: 'backtest', label: '复盘', icon: FlaskConical, subtitle: '回测、预测账本与验证', views: ['backtest'] },
+  { id: 'crawler', label: '数据', icon: Database, subtitle: '来源、采集与披露状态', views: ['crawler'] },
 ];
 
 const VIEW_META = {
@@ -57,7 +55,7 @@ function Sidebar({ activeView, onNavigate, collapsed, onToggle }) {
           const Icon = item.icon;
           return (
             <button
-              className={activeView === item.id ? 'active' : ''}
+              className={item.views.includes(activeView) ? 'active' : ''}
               type="button"
               key={item.id}
               onClick={() => onNavigate(item.id)}
@@ -65,7 +63,7 @@ function Sidebar({ activeView, onNavigate, collapsed, onToggle }) {
             >
               <Icon size={19} />
               <span>{item.label}</span>
-              {activeView === item.id ? <i /> : null}
+              {item.views.includes(activeView) ? <i /> : null}
             </button>
           );
         })}
@@ -88,7 +86,7 @@ function MobileNavigation({ activeView, onNavigate }) {
       {NAV_ITEMS.map((item) => {
         const Icon = item.icon;
         return (
-          <button className={activeView === item.id ? 'active' : ''} type="button" key={item.id} onClick={() => onNavigate(item.id)}>
+          <button className={item.views.includes(activeView) ? 'active' : ''} type="button" key={item.id} onClick={() => onNavigate(item.id)}>
             <Icon size={19} /><span>{item.label}</span>
           </button>
         );
@@ -98,11 +96,24 @@ function MobileNavigation({ activeView, onNavigate }) {
 }
 
 export default function App() {
-  const [activeView, setActiveView] = useState('monitor');
+  const [activeView, setActiveView] = useState(() => {
+    if (typeof window === 'undefined') return 'monitor';
+    const requested = window.location.hash.replace(/^#/, '');
+    return Object.prototype.hasOwnProperty.call(VIEW_META, requested) ? requested : 'monitor';
+  });
   const [selectedFund, setSelectedFund] = useState(null);
   const { holdings, setHoldings, watchlist, setWatchlist } = usePortfolioSync();
   const [sidebarCollapsed, setSidebarCollapsed] = useLocalStorage('nav-research-sidebar-v1', false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  useEffect(() => {
+    function syncHashView() {
+      const requested = window.location.hash.replace(/^#/, '');
+      if (Object.prototype.hasOwnProperty.call(VIEW_META, requested)) setActiveView(requested);
+    }
+    window.addEventListener('hashchange', syncHashView);
+    return () => window.removeEventListener('hashchange', syncHashView);
+  }, []);
+
   useEffect(() => {
     const notified = new Set();
     let stopped = false;
@@ -128,9 +139,12 @@ export default function App() {
 
 
   const meta = VIEW_META[activeView];
+  const activeGroup = NAV_ITEMS.find((item) => item.views.includes(activeView)) || NAV_ITEMS[0];
 
   function navigate(view) {
-    setActiveView(view);
+    const nextView = Object.prototype.hasOwnProperty.call(VIEW_META, view) ? view : 'monitor';
+    setActiveView(nextView);
+    if (window.location.hash !== '#' + nextView) window.history.replaceState(null, '', '#' + nextView);
     setMobileMenuOpen(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -208,7 +222,7 @@ export default function App() {
           <div className="mobile-menu-popover">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
-              return <button type="button" className={activeView === item.id ? 'active' : ''} key={item.id} onClick={() => navigate(item.id)}><Icon size={18} /><span><strong>{item.label}</strong><small>{item.subtitle}</small></span></button>;
+              return <button type="button" className={item.views.includes(activeView) ? 'active' : ''} key={item.id} onClick={() => navigate(item.id)}><Icon size={18} /><span><strong>{item.label}</strong><small>{item.subtitle}</small></span></button>;
             })}
           </div>
         ) : null}
@@ -222,6 +236,13 @@ export default function App() {
           </div>
           <div className="service-status"><span><i />数据服务在线</span><b>{new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', weekday: 'short' }).format(new Date())}</b></div>
         </header>
+
+        <nav className="context-subnav" aria-label="当前模块视图">
+          {activeGroup.views.map((viewId) => {
+            const view = VIEW_META[viewId];
+            return <button type="button" key={viewId} className={activeView === viewId ? 'active' : ''} onClick={() => navigate(viewId)} aria-pressed={activeView === viewId}>{view.title}</button>;
+          })}
+        </nav>
 
         <div className="page-content">
           <Suspense fallback={<div className="data-panel"><div className="state-panel" role="status">正在载入</div></div>}>

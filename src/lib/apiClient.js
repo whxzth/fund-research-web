@@ -212,3 +212,55 @@ export function recordForecastEvaluation(evaluation, { signal } = {}) {
 export function fetchSourceCatalog({ signal } = {}) {
   return request('/api/data/sources', { signal });
 }
+
+export function fetchPortfolioProfessional({
+  holdings = [],
+  cash = 0,
+  riskProfile = 'balanced',
+  disclosures = [],
+  targetWeights = null,
+  constraints = {},
+  fees = {},
+  stressScenarios = [],
+  signal,
+} = {}) {
+  return request('/api/portfolio/professional', {
+    method: 'POST',
+    body: JSON.stringify({
+      holdings,
+      cash,
+      riskProfile,
+      disclosures,
+      targetWeights,
+      constraints,
+      fees,
+      stressScenarios,
+    }),
+    signal,
+  });
+}
+
+export function fetchFundDisclosures(code, { limit = 8, signal } = {}) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  return request('/api/funds/' + encodeURIComponent(code) + '/disclosures?' + params, { signal });
+}
+
+export function saveFundDisclosure(code, disclosure, { signal } = {}) {
+  return request('/api/funds/' + encodeURIComponent(code) + '/disclosures', {
+    method: 'PUT',
+    body: JSON.stringify(disclosure),
+    signal,
+  });
+}
+
+export function fetchRecentSignals(code, { limit = 24, signal } = {}) {
+  return request('/api/signals/' + encodeURIComponent(code) + '?limit=' + encodeURIComponent(limit), { signal });
+}
+
+export function governSignals(payload, { signal } = {}) {
+  return request('/api/signals/govern', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+    signal,
+  });
+}

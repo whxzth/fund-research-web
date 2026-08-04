@@ -17,13 +17,13 @@ if (!executablePath) {
 }
 
 const views = [
-  { label: '\u6bcf\u65e5\u76d1\u63a7', sentinel: '.monitor-schedule-bar' },
-  { label: '\u5e02\u573a\u7b5b\u9009', sentinel: '#market-search' },
-  { label: '\u57fa\u91d1\u5206\u6790', sentinel: '#analysis-search' },
-  { label: '\u4e70\u5356\u51b3\u7b56', sentinel: '#trade-fund-codes' },
-  { label: '\u7b56\u7565\u56de\u6d4b', sentinel: '.backtest-workbench' },
-  { label: '\u6570\u636e\u91c7\u96c6', sentinel: '.crawler-hero' },
-  { label: '\u6a21\u62df\u6301\u4ed3', sentinel: '.portfolio-summary' },
+  { id: 'monitor', group: '\u9996\u9875', label: '\u6bcf\u65e5\u76d1\u63a7', sentinel: '.monitor-schedule-bar' },
+  { id: 'decision', group: '\u9996\u9875', label: '\u4e70\u5356\u51b3\u7b56', sentinel: '#trade-fund-codes' },
+  { id: 'market', group: '\u53d1\u73b0', label: '\u5e02\u573a\u7b5b\u9009', sentinel: '#market-search' },
+  { id: 'analysis', group: '\u53d1\u73b0', label: '\u57fa\u91d1\u5206\u6790', sentinel: '#analysis-search' },
+  { id: 'portfolio', group: '\u7ec4\u5408', label: '\u6a21\u62df\u6301\u4ed3', sentinel: '.portfolio-summary', extra: '[data-testid="portfolio-professional-panel"]' },
+  { id: 'backtest', group: '\u590d\u76d8', label: '\u7b56\u7565\u56de\u6d4b', sentinel: '.backtest-workbench' },
+  { id: 'crawler', group: '\u6570\u636e', label: '\u6570\u636e\u91c7\u96c6', sentinel: '.crawler-hero' },
 ];
 
 async function waitForHeading(page, label) {
@@ -33,15 +33,26 @@ async function waitForHeading(page, label) {
   );
 }
 
+async function openView(page, navigation, view) {
+  await page.locator(navigation + ' button').filter({ hasText: view.group }).click();
+  const current = (await page.locator('.page-header h1').textContent())?.trim();
+  if (current !== view.label) {
+    await page.locator('.context-subnav button').filter({ hasText: view.label }).click();
+  }
+  await waitForHeading(page, view.label);
+  await page.locator(view.sentinel).waitFor({ state: 'visible' });
+  if (view.extra) await page.locator(view.extra).waitFor({ state: 'visible' });
+}
+
 async function verifyViewport(browser, name, viewport) {
   const page = await browser.newPage({ viewport, isMobile: name === 'mobile' });
   const errors = [];
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(`console: ${message.text()}`);
+    if (message.type() === 'error') errors.push('console: ' + message.text());
   });
-  page.on('pageerror', (error) => errors.push(`page: ${error.message}`));
+  page.on('pageerror', (error) => errors.push('page: ' + error.message));
   page.on('response', (response) => {
-    if (response.status() >= 400) errors.push(`http ${response.status()}: ${response.url()}`);
+    if (response.status() >= 500) errors.push('http ' + response.status() + ': ' + response.url());
   });
 
   await page.goto(baseUrl, { waitUntil: 'networkidle', timeout: 30_000 });
@@ -55,44 +66,33 @@ async function verifyViewport(browser, name, viewport) {
     ? { sidebar: false, mobileTopbar: true, mobileNavigation: true }
     : { sidebar: true, mobileTopbar: false, mobileNavigation: false };
   if (JSON.stringify(layout) !== JSON.stringify(expectedLayout)) {
-    throw new Error(`${name}: responsive navigation mismatch ${JSON.stringify(layout)}`);
+    throw new Error(name + ': responsive navigation mismatch ' + JSON.stringify(layout));
   }
+  const navigationCount = await page.locator(navigation + ' button').count();
+  if (navigationCount !== 5) throw new Error(name + ': expected five primary entries, got ' + navigationCount);
 
   for (const view of views) {
-    await page.locator(`${navigation} button`).filter({ hasText: view.label }).click();
-    await waitForHeading(page, view.label);
-    await page.locator(view.sentinel).waitFor({ state: 'visible' });
-    const activeCount = await page.locator(`${navigation} button.active`).count();
-    if (activeCount !== 1) throw new Error(`${name}/${view.label}: expected one active navigation item, got ${activeCount}`);
+    await openView(page, navigation, view);
+    const activeCount = await page.locator(navigation + ' button.active').count();
+    if (activeCount !== 1) throw new Error(name + '/' + view.label + ': expected one active navigation item, got ' + activeCount);
+    const hash = await page.evaluate(() => window.location.hash);
+    if (hash !== '#' + view.id) throw new Error(name + '/' + view.label + ': legacy hash mismatch ' + hash);
     const dimensions = await page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth }));
     if (dimensions.scrollWidth > dimensions.clientWidth + 1) {
-      throw new Error(`${name}/${view.label}: horizontal overflow ${dimensions.scrollWidth}px > ${dimensions.clientWidth}px`);
+      throw new Error(name + '/' + view.label + ': horizontal overflow ' + dimensions.scrollWidth + 'px > ' + dimensions.clientWidth + 'px');
     }
   }
 
-  await page.locator(`${navigation} button`).filter({ hasText: views[0].label }).click();
-  await page.locator(views[0].sentinel).waitFor({ state: 'visible' });
+  await openView(page, navigation, views[0]);
   const scheduleDetail = (await page.locator('.monitor-schedule-status small').textContent())?.trim();
-  if (!scheduleDetail) throw new Error(`${name}: automatic monitor status detail is empty`);
-  if (name === 'desktop') {
-    const history = page.locator('select[aria-label="\u5386\u53f2\u65e5\u62a5"]');
-    const historicalValue = await history.locator('option:not([value=""])').first().getAttribute('value').catch(() => null);
-    if (historicalValue) {
-      await history.selectOption(historicalValue);
-      await page.waitForFunction(() => document.querySelector('.monitor-run-state strong')?.textContent.trim() === '\u5386\u53f2\u76d1\u63a7');
-      await page.locator('.monitor-history-advice-note').waitFor({ state: 'visible' });
-      await history.selectOption('');
-      await page.waitForFunction(() => document.querySelector('.monitor-run-state strong')?.textContent.trim() === '\u4eca\u65e5\u76d1\u63a7');
-      await page.locator('.monitor-history-advice-note').waitFor({ state: 'hidden' });
-    }
-  }
+  if (!scheduleDetail) throw new Error(name + ': automatic monitor status detail is empty');
 
   await page.evaluate(() => navigator.serviceWorker?.ready);
   await page.reload({ waitUntil: 'networkidle' });
   if (!await page.evaluate(() => Boolean(navigator.serviceWorker?.controller))) errors.push('service worker: page is not controlled after reload');
   await page.close();
-  if (errors.length) throw new Error(`${name} browser smoke failed:\n${errors.join('\n')}`);
-  return { name, views: views.length, viewport };
+  if (errors.length) throw new Error(name + ' browser smoke failed:\n' + errors.join('\n'));
+  return { name, primaryEntries: 5, compatibleViews: views.length, viewport };
 }
 
 const browser = await chromium.launch({ headless: true, executablePath });

@@ -25,6 +25,7 @@ import {
 import { fetchFundAnalysis, formatApiError, searchFunds } from '../lib/apiAdapter.js';
 import { fetchForecastPerformance } from '../lib/apiClient.js';
 import PlanPanel from './PlanPanel.jsx';
+import ProfessionalResearchPanel from './ProfessionalResearchPanel.jsx';
 import {
   ChartTooltip,
   EmptyState,
@@ -150,8 +151,8 @@ export default function FundAnalysis({ selectedFund, watchlist, onToggleWatch, o
   const [batchMessage, setBatchMessage] = useState('');
   const [range, setRange] = useState('1y');
   const [benchmarkCode, setBenchmarkCode] = useState('510300');
-  const [horizonText, setHorizonText] = useState('5,20,60');
-  const [requestedHorizons, setRequestedHorizons] = useState([5, 20, 60]);
+  const [horizonText, setHorizonText] = useState('5,20,60,252');
+  const [requestedHorizons, setRequestedHorizons] = useState([5, 20, 60, 252]);
   const [forecastPerformance, setForecastPerformance] = useState(null);
   const searchBoxRef = useRef(null);
   const analysisRequestRef = useRef(0);
@@ -376,7 +377,7 @@ export default function FundAnalysis({ selectedFund, watchlist, onToggleWatch, o
         </label>
         <label className="toolbar-group horizon-editor" htmlFor="analysis-horizons">
           <span className="field-label">预测周期</span>
-          <div className="horizon-editor-control"><input id="analysis-horizons" value={horizonText} onChange={(event) => setHorizonText(event.target.value)} placeholder="5,20,60" /><button type="button" onClick={() => { const next = [...new Set(horizonText.split(/[,，;；\s]+/).map(Number).filter((value) => Number.isInteger(value) && value >= 3 && value <= 252))].slice(0, 6).sort((a, b) => a - b); if (next.length) setRequestedHorizons(next); }}>应用</button></div>
+          <div className="horizon-editor-control"><input id="analysis-horizons" value={horizonText} onChange={(event) => setHorizonText(event.target.value)} placeholder="5,20,60,252" /><button type="button" onClick={() => { const next = [...new Set(horizonText.split(/[,，;；\s]+/).map(Number).filter((value) => Number.isInteger(value) && value >= 3 && value <= 252))].slice(0, 6).sort((a, b) => a - b); if (next.length) setRequestedHorizons(next); }}>应用</button></div>
         </label>
       </section>
 
@@ -590,6 +591,8 @@ export default function FundAnalysis({ selectedFund, watchlist, onToggleWatch, o
               </div>
             ) : null}
           </section>
+
+          <ProfessionalResearchPanel analysis={analysis} />
 
           <section className="data-panel analysis-evidence-panel">
             <div className="panel-heading">

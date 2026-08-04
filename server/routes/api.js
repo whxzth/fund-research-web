@@ -1,6 +1,10 @@
 import { Router } from 'express';
 import { runBacktest } from '../analytics/backtest-v2.js';
 import { computePortfolioRisk } from '../analytics/portfolioRisk.js';
+import { buildPortfolioOptimizationReport } from '../analytics/portfolioProfessional.js';
+import { buildBacktestValidation } from '../analytics/backtestValidation.js';
+import { governForecastSignals } from '../analytics/signalGovernance.js';
+import { buildResearchTrace } from '../lib/researchContract.js';
 import { getDataSourceHealth, getDefaultUniverse, getFundDetail, searchFunds } from '../data/eastmoney.js';
 import { getSourceCatalog } from '../data/sourceRegistry.js';
 import { getCrawlerCandidates, getCrawlerFundRecord, getCrawlerRows, getCrawlerStatus, startCrawler, syncOriginalResult } from '../integrations/fundCrawler.js';
@@ -10,11 +14,12 @@ import { generateDailyMonitor } from '../services/dailyMonitor.js';
 import { getDailyMonitorReport, getMonitorSchedule, listDailyMonitorReports, saveMonitorSchedule, storeDailyMonitorReport } from '../services/monitorScheduleStore.js';
 import { analyzePortfolioHoldings, normalizePortfolioInput } from '../services/portfolioAdvice.js';
 import { dismissPortfolioReminder, exportPortfolioState, getAuditEvents, getDuePortfolioReminders, getForecastPerformance, getPortfolioState, importPortfolioState, listPortfolioBackups, recordForecastEvaluation, recordForecastPredictions, recordPortfolioTransaction, restorePortfolioBackup, savePortfolioState } from '../services/portfolioStore.js';
+import { listFundDisclosures, listRecentSignals, recordBacktestRun, recordPortfolioRiskSnapshot, recordResearchRun, recordSignals, saveFundDisclosure } from '../services/professionalStore.js';
 
 const CODE_PATTERN = /^\d{6}$/;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const RISK_PROFILES = new Set(['conservative', 'balanced', 'aggressive']);
-const DEFAULT_HORIZONS = [5, 20, 60];
+const DEFAULT_HORIZONS = [5, 20, 60, 252];
 const MAX_SCREENER_CODES = 50;
 
 function parseRefresh(value) {
@@ -196,6 +201,103 @@ export function createApiRouter({ generateMonitor = generateDailyMonitor } = {})
     response.json({ ok: true, data });
   }));
 
+
+  router.post('/portfolio/professional', asyncRoute(async (request, response) => {
+    const body = request.body && typeof request.body === 'object' && !Array.isArray(request.body) ? request.body : {};
+    if (!Array.isArray(body.holdings) || !body.holdings.length) throw badRequest('holdings must contain at least one fund');
+    if (body.holdings.length > 50) throw badRequest('holdings may contain at most 50 funds');
+    const normalizedHoldings = body.holdings.map((holding) => ({ ...holding, code: parseCode(String(holding?.code || ''), 'holding.code') }));
+    const risk = parseRisk(body.riskProfile);
+    const settled = await mapLimit(normalizedHoldings, 4, (holding) => analyzeFund(holding.code, risk, {
+      includeHistory: false,
+      horizons: [5, 20, 60, 252],
+    }));
+    const analyses = settled.map((item, index) => item.status === 'fulfilled'
+      ? { code: normalizedHoldings[index].code, ...item.value }
+      : null).filter(Boolean);
+    const suppliedDisclosures = Array.isArray(body.disclosures) ? body.disclosures : [];
+    const disclosureByCode = new Map(suppliedDisclosures.map((item) => [String(item?.code || item?.fundCode || ''), item]));
+    for (const holding of normalizedHoldings) {
+      if (disclosureByCode.has(holding.code)) continue;
+      const stored = listFundDisclosures(holding.code, { limit: 1 })[0];
+      if (stored) disclosureByCode.set(holding.code, stored);
+    }
+    const now = new Date().toISOString();
+    const stressScenarios = Array.isArray(body.stressScenarios) && body.stressScenarios.length
+      ? body.stressScenarios
+      : [
+          { id: 'broad-risk-off', label: 'Broad risk-off assumption', defaultShock: -0.1 },
+          { id: 'mild-correction', label: 'Mild correction assumption', defaultShock: -0.05 },
+          { id: 'recovery', label: 'Recovery assumption', defaultShock: 0.05 },
+        ];
+    const data = buildPortfolioOptimizationReport({
+      holdings: normalizedHoldings,
+      cash: body.cash,
+      disclosures: [...disclosureByCode.values()],
+      analyses,
+      targetWeights: body.targetWeights || null,
+      constraints: body.constraints || {},
+      fees: body.fees || {},
+      stressScenarios,
+      asOf: analyses.map((item) => item.dataAsOf).filter(Boolean).sort().at(-1) || null,
+      now,
+      hiddenConcentrationThreshold: body.hiddenConcentrationThreshold,
+    });
+    data.failedCodes = settled.map((item, index) => item.status === 'rejected'
+      ? { code: normalizedHoldings[index].code, message: String(item.reason?.message || 'analysis unavailable').slice(0, 160) }
+      : null).filter(Boolean);
+    data.assumptions = {
+      stressScenarios: Array.isArray(body.stressScenarios) && body.stressScenarios.length ? 'user-supplied' : 'explicit-default-scenarios',
+      optimization: 'candidate-only; user confirmation required; no order placement',
+    };
+    data.trace = buildResearchTrace({
+      asOf: data.asOf,
+      generatedAt: now,
+      dataStatus: data.dataStatus,
+      sourceRefs: analyses.flatMap((item) => item.trace?.sourceRefs || []),
+      warnings: data.warnings,
+      limitations: data.limitations,
+      statuses: {
+        exposures: Object.fromEntries(Object.entries(data.exposures || {}).map(([key, value]) => [key, value.dataStatus])),
+        holdingsDisclosure: data.holdingsDisclosure?.dataStatus,
+        contributions: data.contributions?.dataStatus,
+        stress: data.stress?.dataStatus,
+        optimization: data.optimization?.dataStatus,
+      },
+    });
+    try { recordPortfolioRiskSnapshot({ dataAsOf: data.asOf, generatedAt: now, dataStatus: data.dataStatus, payload: data, trace: data.trace }); } catch { /* persistence is best effort */ }
+    response.json({ ok: true, data });
+  }));
+
+  router.get('/signals/:code', (request, response) => {
+    const code = parseCode(request.params.code);
+    const limit = request.query.limit === undefined ? 24 : numeric(request.query.limit, 24, { name: 'limit', minimum: 1, maximum: 100, integer: true });
+    response.set('Cache-Control', 'no-store');
+    response.json({ ok: true, data: { code, signals: listRecentSignals(code, { limit }) } });
+  });
+
+  router.post('/signals/govern', (request, response) => {
+    const body = request.body && typeof request.body === 'object' && !Array.isArray(request.body) ? request.body : {};
+    const code = parseCode(body.code);
+    if (!Array.isArray(body.forecasts)) throw badRequest('forecasts must be an array');
+    const previousSignals = Array.isArray(body.previousSignals) ? body.previousSignals : listRecentSignals(code, { limit: 50 });
+    const data = governForecastSignals({
+      code,
+      forecasts: body.forecasts,
+      dataStatus: body.dataStatus,
+      portfolioRisk: body.portfolioRisk,
+      previousSignals,
+      now: body.now || new Date().toISOString(),
+      cooldownDays: body.cooldownDays,
+      limits: body.limits,
+    });
+    if (body.persist !== false) {
+      try { recordSignals(code, data); } catch { /* signal persistence is best effort */ }
+    }
+    response.json({ ok: true, data });
+  });
+
+
   router.get('/portfolio/state', (request, response) => {
     const data = getPortfolioState();
     response.set('Cache-Control', 'no-store');
@@ -295,6 +397,35 @@ export function createApiRouter({ generateMonitor = generateDailyMonitor } = {})
       throw badRequest(error?.message || 'Unable to start crawler');
     }
   }));
+
+  router.get('/funds/:code/disclosures', (request, response) => {
+    const code = parseCode(request.params.code);
+    const limit = request.query.limit === undefined ? 8 : numeric(request.query.limit, 8, { name: 'limit', minimum: 1, maximum: 24, integer: true });
+    const disclosures = listFundDisclosures(code, { limit });
+    response.set('Cache-Control', 'no-store');
+    response.json({ ok: true, data: { code, disclosures, status: disclosures.length ? 'partial' : 'unavailable' } });
+  });
+
+  router.put('/funds/:code/disclosures', (request, response) => {
+    const code = parseCode(request.params.code);
+    const disclosures = saveFundDisclosure(code, request.body || {});
+    response.status(201).json({ ok: true, data: { code, disclosures, status: disclosures.length ? 'partial' : 'unavailable' } });
+  });
+
+  router.get('/funds/:code/research', asyncRoute(async (request, response) => {
+    const code = parseCode(request.params.code);
+    const benchmarkCode = request.query.benchmark ? parseCode(request.query.benchmark, 'benchmark') : null;
+    const horizons = parseHorizonList(request.query.horizons || '5,20,60,252');
+    const analysis = await analyzeFund(code, parseRisk(request.query.risk), { benchmarkCode, horizons });
+    const disclosures = listFundDisclosures(code, { limit: 8 });
+    analysis.disclosures = disclosures;
+    analysis.disclosureStatus = disclosures.length ? 'partial' : 'unavailable';
+    try { recordSignals(code, analysis.governedSignals); } catch { /* signal persistence is best effort */ }
+    try { recordResearchRun({ scope: 'fund-research', subjectCode: code, dataAsOf: analysis.dataAsOf, generatedAt: analysis.trace?.generatedAt, modelVersion: analysis.trace?.modelVersion, calculationVersion: analysis.trace?.calculationVersion, ruleVersion: analysis.trace?.ruleVersion, dataStatus: analysis.trace?.dataStatus, input: { risk: request.query.risk || 'balanced', horizons, benchmarkCode }, output: { status: analysis.trace?.dataStatus, score: analysis.score }, trace: analysis.trace }); } catch { /* research audit is best effort */ }
+    response.json({ ok: true, data: analysis });
+  }));
+
+
   router.get('/funds/search', asyncRoute(async (request, response) => {
     const query = String(request.query.q || '').trim();
     if (query.length > 50) throw badRequest('q must be no longer than 50 characters');
@@ -306,6 +437,10 @@ export function createApiRouter({ generateMonitor = generateDailyMonitor } = {})
     const benchmarkCode = request.query.benchmark ? parseCode(request.query.benchmark, 'benchmark') : null;
     const horizons = parseHorizonList(request.query.horizons);
     const analysis = await analyzeFund(parseCode(request.params.code), parseRisk(request.query.risk), { benchmarkCode, horizons });
+    const analysisCode = analysis.fund.code;
+    const disclosures = listFundDisclosures(analysisCode, { limit: 8 });
+    analysis.disclosures = disclosures;
+    analysis.disclosureStatus = disclosures.length ? 'partial' : 'unavailable';
     try {
       recordForecastPredictions({
         code: analysis.fund.code,
@@ -318,6 +453,10 @@ export function createApiRouter({ generateMonitor = generateDailyMonitor } = {})
     } catch {
       // Forecast recording is best effort and never blocks the research response.
     }
+    try { recordSignals(analysisCode, analysis.governedSignals); } catch { /* signal persistence is best effort */ }
+    try {
+      recordResearchRun({ scope: 'fund-analysis', subjectCode: analysisCode, dataAsOf: analysis.dataAsOf, generatedAt: analysis.trace?.generatedAt, modelVersion: analysis.trace?.modelVersion, calculationVersion: analysis.trace?.calculationVersion, ruleVersion: analysis.trace?.ruleVersion, dataStatus: analysis.trace?.dataStatus, input: { risk: request.query.risk || 'balanced', horizons, benchmarkCode }, output: { status: analysis.trace?.dataStatus, score: analysis.score }, trace: analysis.trace });
+    } catch { /* research audit is best effort */ }
     response.json({ ok: true, data: analysis });
   }));
   router.get('/screener', asyncRoute(async (request, response) => {
@@ -376,10 +515,18 @@ export function createApiRouter({ generateMonitor = generateDailyMonitor } = {})
       if (error instanceof RangeError || error instanceof TypeError) throw badRequest(error.message);
       throw error;
     }
-    response.json({
-      ok: true,
-      data: { fund: detail.fund, dataAsOf: detail.history.at(-1).date, ...result },
-    });
+    const generatedAt = new Date().toISOString();
+    const validation = buildBacktestValidation({ history: detail.history, input, result, generatedAt, sourceRefs: [detail.source].filter(Boolean) });
+    const data = {
+      fund: detail.fund,
+      dataAsOf: detail.history.at(-1).date,
+      ...result,
+      validation,
+      trace: validation.trace,
+      disclaimer: 'Backtest and simulation results are historical research outputs, not future-return promises.',
+    };
+    try { recordBacktestRun({ code: detail.fund.code, strategy: input.strategy, startDate: input.startDate, endDate: input.endDate, generatedAt, dataStatus: validation.dataStatus, parameters: input, result: { performance: result.performance, trades: result.trades }, validation }); } catch { /* backtest audit is best effort */ }
+    response.json({ ok: true, data });
   }));
 
   return router;

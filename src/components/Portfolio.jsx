@@ -19,9 +19,10 @@ import {
   X,
 } from 'lucide-react';
 import { fetchFundAnalysis, formatApiError, searchFunds } from '../lib/apiAdapter.js';
-import { dismissPortfolioReminder, exportPortfolioState, fetchPortfolioBackups, fetchPortfolioRisk, fetchPortfolioState, importPortfolioState, restorePortfolioBackup, savePortfolioState } from '../lib/apiClient.js';
+import { dismissPortfolioReminder, exportPortfolioState, fetchPortfolioBackups, fetchPortfolioProfessional, fetchPortfolioRisk, fetchPortfolioState, importPortfolioState, restorePortfolioBackup, savePortfolioState } from '../lib/apiClient.js';
 import { useLocalStorage } from '../hooks/useLocalStorage.js';
 import { finiteNumber } from '../lib/numeric.js';
+import PortfolioProfessionalPanel from './PortfolioProfessionalPanel.jsx';
 import {
   EmptyState,
   IconButton,
@@ -214,6 +215,9 @@ export default function Portfolio({ holdings, setHoldings, watchlist, onToggleWa
   const [transactionNote, setTransactionNote] = useState('');
   const [riskReport, setRiskReport] = useState(null);
   const [riskLoading, setRiskLoading] = useState(false);
+  const [professionalReport, setProfessionalReport] = useState(null);
+  const [professionalLoading, setProfessionalLoading] = useState(false);
+  const [professionalError, setProfessionalError] = useState('');
   const [backupList, setBackupList] = useState([]);
 
   useEffect(() => {
@@ -233,6 +237,46 @@ export default function Portfolio({ holdings, setHoldings, watchlist, onToggleWa
     }, 600);
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [holdings, settings.cash]);
+  useEffect(() => {
+    if (!holdings?.length) {
+      setProfessionalReport(null);
+      setProfessionalError('');
+      return undefined;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      setProfessionalLoading(true);
+      setProfessionalError('');
+      const validTargets = holdings.every((holding) => Number(holding.targetWeight) > 0);
+      const targetWeights = validTargets
+        ? Object.fromEntries(holdings.map((holding) => [String(holding.code), Number(holding.targetWeight)]))
+        : null;
+      if (targetWeights) {
+        const targetSum = Object.values(targetWeights).reduce((sum, value) => sum + value, 0);
+        if (targetSum < 1) targetWeights.__CASH__ = 1 - targetSum;
+      }
+      fetchPortfolioProfessional({
+        holdings,
+        cash: settings.cash,
+        targetWeights,
+        constraints: {
+          maxWeight: finite(settings.maxWeight, 30) / 100,
+          minCashWeight: finite(settings.reserve, 20) / 100,
+        },
+        signal: controller.signal,
+      })
+        .then((report) => { if (!controller.signal.aborted) setProfessionalReport(report); })
+        .catch((requestError) => {
+          if (!controller.signal.aborted) {
+            setProfessionalReport(null);
+            setProfessionalError(formatApiError(requestError));
+          }
+        })
+        .finally(() => { if (!controller.signal.aborted) setProfessionalLoading(false); });
+    }, 850);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [holdings, settings.cash, settings.maxWeight, settings.reserve]);
+
   useEffect(() => {
     let cancelled = false;
     fetchPortfolioState()
@@ -471,6 +515,8 @@ export default function Portfolio({ holdings, setHoldings, watchlist, onToggleWa
           </>
         ) : <EmptyState title={riskLoading ? '正在计算组合风险' : '风险数据暂不可用'} detail="需要持仓净值和可用的历史分析数据；数据缺失时会明确标注，不会填充虚构数值。" />}
       </section>
+      <PortfolioProfessionalPanel report={professionalReport} loading={professionalLoading} error={professionalError} />
+
       <section className="data-panel plan-library-panel">
         <div className="panel-heading">
           <div><h2>计划与提醒</h2><p>{savedPlans?.length || 0} 个保存计划 · {reminders?.filter((item) => !item.dismissedAt).length || 0} 个未完成提醒</p></div>
